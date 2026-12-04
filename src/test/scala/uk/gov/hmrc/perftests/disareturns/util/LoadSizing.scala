@@ -28,8 +28,9 @@ object LoadSizing {
 
   val reservedReferences: Set[String] = Set("Z1400", "Z1500", "Z1503")
 
-  private val noLoad        = 0.0001d
-  private val namespaceSize = 100000000 - reservedReferences.size
+  private val noLoad                      = 0.0001d
+  private val namespaceSize               = 100000000 - reservedReferences.size
+  private val reconciliationNamespaceSize = 10000000
 
   def userCount(
     smoke: Boolean,
@@ -61,25 +62,27 @@ object LoadSizing {
     require(submissionCount >= 0, "submissionCount must not be negative")
     require(reconciliationCount >= 0, "reconciliationCount must not be negative")
 
-    val total = Seq(declarationCount, submissionCount, reconciliationCount).map(_.toLong).sum
+    val submissionReferences = declarationCount.toLong + submissionCount
     require(
-      total <= namespaceSize,
-      s"Required $total Z-references exceed the $namespaceSize available references"
+      submissionReferences <= namespaceSize,
+      s"Required $submissionReferences Z-references exceed the $namespaceSize available references"
+    )
+    require(
+      reconciliationCount <= reconciliationNamespaceSize,
+      s"Required $reconciliationCount reconciliation Z-references exceed the $reconciliationNamespaceSize available references"
     )
 
-    val references          = Iterator
+    val references = Iterator
       .from(0)
       .map(value => f"Z$value%04d")
       .filterNot(reservedReferences)
-      .take(total.toInt)
+      .take(submissionReferences.toInt)
       .toVector
-    val submissionStart     = declarationCount
-    val reconciliationStart = submissionStart + submissionCount
 
     AllocatedReferences(
       declaration = references.take(declarationCount),
-      submission = references.slice(submissionStart, reconciliationStart),
-      reconciliation = references.drop(reconciliationStart)
+      submission = references.drop(declarationCount),
+      reconciliation = Vector.tabulate(reconciliationCount)(value => f"Z0$value%07d")
     )
   }
 }
