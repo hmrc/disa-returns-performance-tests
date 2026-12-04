@@ -27,7 +27,9 @@ sm2 --start DISA_RETURNS_ALL --appendArgs '{
 `DISA_RETURNS` needs enrolment verification disabled because the suite shares one bearer token across Z-references. Both
 `DISA_RETURNS` and `DISA_RETURNS_SUBMISSION` need strict Z-reference validation disabled for references containing five
 to eight digits. Their test-only routers provide the bulk setup and cleanup endpoints. The suite also requires
-`DISA_RETURNS_STUB` at `POST /etmp/reporting-window-state`.
+`DISA_RETURNS_STUBS` at `POST /etmp/reporting-window-state`. The reconciliation journey reads through
+`DISA_REPORTING` and `DISA_REPORTING_STUBS`, both included in the profile. Reporting Stubs generates results for the
+suite's reconciliation Z-references, which use eight digits starting with zero.
 
 ### Logging
 
