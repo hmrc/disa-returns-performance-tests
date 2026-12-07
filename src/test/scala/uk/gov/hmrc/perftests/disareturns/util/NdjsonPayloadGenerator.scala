@@ -26,88 +26,96 @@ object NdjsonPayloadGenerator extends NdjsonSupport {
   private val config: Config           = ConfigFactory.load()
   private val numOfIsaAccountSets: Int = config.getInt("monthlyReturnsTestPayload.numOfIsaAccountSets")
 
+  private val firstName: String               = "John"
+  private val lastName: String                = "Smith"
+  private val dateOfBirth: String             = "1980-01-22"
+  private val dateOfFirstSubscription: String = "2025-01-22"
+  private val dateOfLastSubscription: String  = "2025-06-01"
+  private val closureDate: String             = "2025-07-01"
+  private val monetaryValue: Double           = 2500.23
+
   def getLISASubscriptionPayload(
     nino: String,
     accountNumber: String
   ): LifetimeISASubscriptionPayload = LifetimeISASubscriptionPayload(
-    accountNumber,
-    nino,
-    "First24997",
-    "LISA Subscription model",
-    "Last24997",
-    "1980-01-22",
-    2001.02,
-    1988.53,
-    "2025-06-01",
-    2500.23,
-    10000.12,
-    "LIFETIME",
-    "2025-01-22",
-    5000.56,
-    3000.56
+    accountNumber = accountNumber,
+    nino = nino,
+    firstName = firstName,
+    middleName = "LISA Subscription model",
+    lastName = lastName,
+    dateOfBirth = dateOfBirth,
+    amountTransferredIn = monetaryValue,
+    amountTransferredOut = monetaryValue,
+    dateOfLastSubscription = dateOfLastSubscription,
+    totalCurrentYearSubscriptionsToDate = monetaryValue,
+    marketValueOfAccount = monetaryValue,
+    isaType = "LIFETIME",
+    dateOfFirstSubscription = dateOfFirstSubscription,
+    lisaQualifyingAddition = monetaryValue,
+    lisaBonusClaim = monetaryValue
   )
 
   def getLISAClosurePayload(
     nino: String,
     accountNumber: String
   ): LiftimeISAClosurePayload = LiftimeISAClosurePayload(
-    accountNumber,
-    nino,
-    "First24998",
-    "LISA Closure model",
-    "Last24998",
-    "1980-01-22",
-    2500.23,
-    125.23,
-    "2025-01-22",
-    10000.12,
-    5000.56,
-    "LIFETIME",
-    "2025-06-01",
-    "2025-03-22",
-    "CLOSED",
-    3000.56,
-    4200.54
+    accountNumber = accountNumber,
+    nino = nino,
+    firstName = firstName,
+    middleName = "LISA Closure model",
+    lastName = lastName,
+    dateOfBirth = dateOfBirth,
+    amountTransferredIn = monetaryValue,
+    amountTransferredOut = monetaryValue,
+    dateOfLastSubscription = dateOfLastSubscription,
+    totalCurrentYearSubscriptionsToDate = monetaryValue,
+    marketValueOfAccount = monetaryValue,
+    isaType = "LIFETIME",
+    dateOfFirstSubscription = dateOfFirstSubscription,
+    closureDate = closureDate,
+    reasonForClosure = "CLOSED",
+    lisaQualifyingAddition = monetaryValue,
+    lisaBonusClaim = monetaryValue
   )
 
   def getSISASubscriptionPayload(
     nino: String,
     accountNumber: String
   ): StandardISASubscriptionPayload = StandardISASubscriptionPayload(
-    accountNumber,
-    nino,
-    "First25001",
-    "SISA subscription model",
-    "Last25001",
-    "1980-01-22",
-    2500.23,
-    4560.12,
-    "2025-06-01",
-    10000.12,
-    5678.12,
-    "STOCKS_AND_SHARES",
-    false
+    accountNumber = accountNumber,
+    nino = nino,
+    firstName = firstName,
+    middleName = "SISA subscription model",
+    lastName = lastName,
+    dateOfBirth = dateOfBirth,
+    amountTransferredIn = monetaryValue,
+    amountTransferredOut = monetaryValue,
+    dateOfLastSubscription = dateOfLastSubscription,
+    totalCurrentYearSubscriptionsToDate = monetaryValue,
+    marketValueOfAccount = monetaryValue,
+    isaType = "STOCKS_AND_SHARES",
+    flexibleIsa = false
   )
 
   def getSISAClosurePayload(
     nino: String,
     accountNumber: String
   ): StandardISAClosurePayload = StandardISAClosurePayload(
-    accountNumber,
-    nino,
-    "First25001",
-    "SISA closure model",
-    "Last25001",
-    "1980-01-22",
-    2500.23,
-    4560.12,
-    "2025-06-01",
-    10000.12,
-    5678.12,
-    "INNOVATIVE_FINANCE",
-    false,
-    "2025-07-01",
-    "VOID"
+    accountNumber = accountNumber,
+    nino = nino,
+    firstName = firstName,
+    middleName = "SISA closure model",
+    lastName = lastName,
+    dateOfBirth = dateOfBirth,
+    amountTransferredIn = monetaryValue,
+    amountTransferredOut = monetaryValue,
+    dateOfLastSubscription = dateOfLastSubscription,
+    totalCurrentYearSubscriptionsToDate = monetaryValue,
+    marketValueOfAccount = monetaryValue,
+    isaType = "INNOVATIVE_FINANCE",
+    flexibleIsa = false,
+    closureDate = closureDate,
+    reasonForClosure = "VOID"
   )
 
   private val isaAccountBuilders: Seq[(String, String) => JsValue] = Seq(
