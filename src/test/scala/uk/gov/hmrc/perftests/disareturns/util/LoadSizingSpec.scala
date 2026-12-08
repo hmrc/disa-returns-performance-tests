@@ -77,12 +77,19 @@ class LoadSizingSpec extends AnyWordSpec with Matchers {
       error.getMessage should include("exceed the 99999997 available references")
     }
 
+    "reject reconciliation namespace overflow" in {
+      val error = intercept[IllegalArgumentException](
+        allocate(declarationCount = 0, submissionCount = 0, reconciliationCount = 10000001)
+      )
+      error.getMessage should include("exceed the 10000000 available references")
+    }
+
     "support smoke allocations" in {
       val allocated = allocate(declarationCount = 1, submissionCount = 1, reconciliationCount = 1)
 
       allocated.declaration    shouldBe Vector("Z0000")
       allocated.submission     shouldBe Vector("Z0001")
-      allocated.reconciliation shouldBe Vector("Z0002")
+      allocated.reconciliation shouldBe Vector("Z00000000")
     }
 
     "support runs without the declaration journey" in {
@@ -90,7 +97,7 @@ class LoadSizingSpec extends AnyWordSpec with Matchers {
 
       allocated.declaration    shouldBe empty
       allocated.submission     shouldBe Vector("Z0000", "Z0001")
-      allocated.reconciliation shouldBe Vector("Z0002")
+      allocated.reconciliation shouldBe Vector("Z00000000")
     }
 
     "allocate references with more than four digits" in {
