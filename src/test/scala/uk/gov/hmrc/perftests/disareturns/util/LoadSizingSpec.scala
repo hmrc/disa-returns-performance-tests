@@ -18,7 +18,7 @@ package uk.gov.hmrc.perftests.disareturns.util
 
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import uk.gov.hmrc.perftests.disareturns.util.LoadSizing.{allocate, reservedReferences, userCount}
+import uk.gov.hmrc.perftests.disareturns.util.LoadSizing.{allocate, userCount}
 
 import scala.concurrent.duration.DurationInt
 
@@ -62,48 +62,42 @@ class LoadSizingSpec extends AnyWordSpec with Matchers {
   }
 
   "allocate" should {
-    "exclude reserved references and keep allocations unique and disjoint" in {
-      val allocated = allocate(declarationCount = 1501, submissionCount = 1000, reconciliationCount = 500)
+    "allocate distinct six-digit references at the 1000 percent Jenkins load" in {
+      val allocated = allocate(declarationCount = 540, submissionCount = 5400, reconciliationCount = 2700)
       val all       = allocated.declaration ++ allocated.submission ++ allocated.reconciliation
 
-      all.toSet    should contain noElementsOf reservedReferences
-      all.distinct should have size all.size
+      all.forall(_.matches("Z[0-9]{6}")) shouldBe true
+      all.distinct                         should have size all.size
     }
 
     "reject namespace overflow" in {
       val error = intercept[IllegalArgumentException](
-        allocate(declarationCount = 99999998, submissionCount = 0, reconciliationCount = 0)
+        allocate(declarationCount = 1, submissionCount = 300000, reconciliationCount = 0)
       )
-      error.getMessage should include("exceed the 99999997 available references")
+      error.getMessage should include("exceed the 300000 available references")
     }
 
     "reject reconciliation namespace overflow" in {
       val error = intercept[IllegalArgumentException](
-        allocate(declarationCount = 0, submissionCount = 0, reconciliationCount = 10000001)
+        allocate(declarationCount = 0, submissionCount = 0, reconciliationCount = 100001)
       )
-      error.getMessage should include("exceed the 10000000 available references")
+      error.getMessage should include("exceed the 100000 available references")
     }
 
     "support smoke allocations" in {
       val allocated = allocate(declarationCount = 1, submissionCount = 1, reconciliationCount = 1)
 
-      allocated.declaration    shouldBe Vector("Z0000")
-      allocated.submission     shouldBe Vector("Z0001")
-      allocated.reconciliation shouldBe Vector("Z00000000")
+      allocated.declaration    shouldBe Vector("Z100000")
+      allocated.submission     shouldBe Vector("Z100001")
+      allocated.reconciliation shouldBe Vector("Z000000")
     }
 
     "support runs without the declaration journey" in {
       val allocated = allocate(declarationCount = 0, submissionCount = 2, reconciliationCount = 1)
 
       allocated.declaration    shouldBe empty
-      allocated.submission     shouldBe Vector("Z0000", "Z0001")
-      allocated.reconciliation shouldBe Vector("Z00000000")
-    }
-
-    "allocate references with more than four digits" in {
-      allocate(declarationCount = 10001, submissionCount = 0, reconciliationCount = 0).declaration should contain(
-        "Z10000"
-      )
+      allocated.submission     shouldBe Vector("Z100000", "Z100001")
+      allocated.reconciliation shouldBe Vector("Z000000")
     }
   }
 }

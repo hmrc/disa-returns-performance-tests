@@ -22,7 +22,7 @@ import org.apache.pekko.stream.scaladsl.{Sink, Source}
 import org.scalatest.Assertions.cancel
 import play.api.libs.ws.ahc.StandaloneAhcWSClient
 import uk.gov.hmrc.performance.conf.PerftestConfiguration
-import uk.gov.hmrc.perftests.disareturns.constant.AppConfig.{perfTestCredIdPrefix, submissionClockDate}
+import uk.gov.hmrc.perftests.disareturns.constant.AppConfig.submissionClockDate
 import uk.gov.hmrc.perftests.disareturns.models.{Application, Applications, IsaManager, IsaManagers}
 
 import java.time.{LocalDate, ZoneOffset}
@@ -46,12 +46,11 @@ trait BaseRequests { self: PerftestConfiguration =>
 
   private val authSetupParallelism       = 10
   private val authSetupRateLimit         = 5
+  private val zReferencesPerAgent        = 250 // Staging Auth normally caches up to 500 delegated enrolments per session.
   private val zReferenceCleanupBatchSize = 5000
   private val createdApplications        = TrieMap.empty[String, Application]
   private val preparedZReferences        = TrieMap.empty[String, Unit]
   private val callbackZReferences        = TrieMap.empty[String, Unit]
-  private lazy val zReferenceBearerToken =
-    authRequests.getSubmissionBearerToken("Z0000", perfTestCredIdPrefix)
 
   private def withBoundedConcurrency[A, B](items: Seq[A])(f: A => Future[B]): Future[Seq[B]] =
     Source(items.toList)
@@ -64,37 +63,21 @@ trait BaseRequests { self: PerftestConfiguration =>
       .grouped(zReferenceCleanupBatchSize)
       .foldLeft(Future.unit)((result, batch) => result.flatMap(_ => request(batch)))
 
-  def setupDeclarationZReferences(zReferences: Seq[String]): Future[IsaManagers] = {
-    zReferences.foreach(callbackZReferences.put(_, ()))
-
-    val cleanupMonthlyReturns =
-      inBatches(zReferences)(submissionTestOnlyRequests.cleanupMonthlyReturns)
-    val deleteCallbacks       =
-      if (zReferences.nonEmpty)
-        inBatches(zReferences)(disaReturnsTestOnlyRequests.deleteReconciliationReportReadyCallbacks)
-      else Future.unit
+  def setupZReferences(declarationReferences: Seq[String], otherReferences: Seq[String]): Future[IsaManagers] = {
+    val zReferences = declarationReferences ++ otherReferences
+    declarationReferences.foreach(callbackZReferences.put(_, ()))
 
     val setup = for {
-      _           <- stubTestOnlyRequests.setReportingWindowsOpen()
-      _           <- cleanupMonthlyReturns
-      _           <- deleteCallbacks
-      _           <- prepareSubmissionZReferences(zReferences)
-      bearerToken <- zReferenceBearerToken
-    } yield IsaManagers(zReferences.map(IsaManager(_, bearerToken)))
+      _       <- stubTestOnlyRequests.setReportingWindowsOpen()
+      _       <- inBatches(zReferences)(submissionTestOnlyRequests.cleanupMonthlyReturns)
+      _       <- inBatches(declarationReferences)(disaReturnsTestOnlyRequests.deleteReconciliationReportReadyCallbacks)
+      _       <- prepareSubmissionZReferences(zReferences)
+      batches <- withBoundedConcurrency(zReferences.grouped(zReferencesPerAgent).toVector) { references =>
+                   authRequests.getAgentBearerToken(references).map(token => references.map(IsaManager(_, token)))
+                 }
+    } yield IsaManagers(batches.flatten)
 
-    setup.recover { case e =>
-      cancel(s"Test has been aborted due to test setup failure: ${e.getMessage}")
-    }
-  }
-
-  def setupNonDeclarationZReferences(zReferences: Seq[String]): Future[IsaManagers] = {
-    val setup = for {
-      _           <- inBatches(zReferences)(submissionTestOnlyRequests.cleanupMonthlyReturns)
-      _           <- prepareSubmissionZReferences(zReferences)
-      bearerToken <- zReferenceBearerToken
-    } yield IsaManagers(zReferences.map(IsaManager(_, bearerToken)))
-
-    setup.recover { case e =>
+    setup.recover { case NonFatal(e) =>
       cancel(s"Test has been aborted due to test setup failure: ${e.getMessage}")
     }
   }
@@ -105,7 +88,7 @@ trait BaseRequests { self: PerftestConfiguration =>
       _            <- thirdPartyApplicationRequests.createSubscriptionFields()
       applications <- withBoundedConcurrency(1 to noOfThirdPartyApplications) { _ =>
                         for {
-                          bearerToken <- authRequests.getSubmissionBearerToken("Z1234")
+                          bearerToken <- authRequests.getApplicationBearerToken()
                           app         <- thirdPartyApplicationRequests.createClientApplication(bearerToken)
                           application  = Application(
                                            bearer = bearerToken,
@@ -134,7 +117,7 @@ trait BaseRequests { self: PerftestConfiguration =>
       inBatches(zReferences)(submissionTestOnlyRequests.setReportingWindowOverride(_, startDate, endDate))
     }
 
-  def testDataCleanUp(applications: Option[Applications], submissionZReferences: Seq[String]): Future[Unit] = {
+  def testDataCleanUp(applications: Option[Applications]): Future[Unit] = {
 
     val applicationsToDelete =
       (applications.toSeq
@@ -149,7 +132,7 @@ trait BaseRequests { self: PerftestConfiguration =>
         }
     }
 
-    val zReferencesToDelete  = submissionZReferences.distinct
+    val zReferencesToDelete  = preparedZReferences.keys.toSeq
     val monthlyReturnCleanup =
       if (zReferencesToDelete.nonEmpty) {
         inBatches(zReferencesToDelete)(submissionTestOnlyRequests.cleanupMonthlyReturns).recover { case NonFatal(e) =>
@@ -167,11 +150,10 @@ trait BaseRequests { self: PerftestConfiguration =>
         }
       } else Future.unit
     val overrideCleanup      =
-      if (preparedZReferences.nonEmpty) {
-        val zReferences = preparedZReferences.keys.toSeq
-        inBatches(zReferences)(submissionTestOnlyRequests.deleteOverrides).recover { case NonFatal(e) =>
+      if (zReferencesToDelete.nonEmpty) {
+        inBatches(zReferencesToDelete)(submissionTestOnlyRequests.deleteOverrides).recover { case NonFatal(e) =>
           println(
-            s"Warning: failed to clean submission overrides for ${zReferences.size} Z-references: ${e.getMessage}"
+            s"Warning: failed to clean submission overrides for ${zReferencesToDelete.size} Z-references: ${e.getMessage}"
           )
           ()
         }

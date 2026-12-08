@@ -37,7 +37,6 @@ class MonthlyReturnsSubmissionSimulation extends PerformanceTestRunner with Base
 
   var setupIsaManagers: IsaManagers                   = _
   var setupIsaApplications: Applications              = _
-  var setupNonDeclarationIsaManagers: IsaManagers     = _
   var memoryLoggerScheduler: ScheduledExecutorService = _
 
   private def userCount(journeyId: String): Int =
@@ -65,20 +64,21 @@ class MonthlyReturnsSubmissionSimulation extends PerformanceTestRunner with Base
   private val reconciliationZReferences = allocatedReferences.reconciliation
   private val nonDeclarationZReferences = submissionZReferences ++ reconciliationZReferences
 
-  private val callbackRequests    = Seq.fill(if (runSingleUserJourney) 1 else 5)(submitReconciliationReportReadyCallback)
-  private val declarationRequests = Seq(submitMonthlyReturn, submitDeclaration) ++ callbackRequests
+  private val callbackRequests       = Seq.fill(if (runSingleUserJourney) 1 else 5)(submitReconciliationReportReadyCallback)
+  private val declarationRequests    = Seq(submitMonthlyReturn, submitDeclaration) ++ callbackRequests
+  private val reconciliationRequests =
+    Seq(getFirstReconciliationReportPage, getNextReconciliationReportPage) ++
+      Option.when(runSingleUserJourney)(rejectUnassignedReconciliationReference)
 
   private val setupAndCleanupTimeout = 2.minutes
   private val cleanupGracePeriod     = ConfigFactory.load().getDuration("perftest.cleanupGracePeriod").toScala
 
   before {
     val setup = for {
-      declarationManagers    <- setupDeclarationZReferences(declarationZReferences)
-      _                       = setupIsaManagers = declarationManagers
-      applications           <- setupApplications()
-      _                       = setupIsaApplications = applications
-      nonDeclarationManagers <- setupNonDeclarationZReferences(nonDeclarationZReferences)
-      _                       = setupNonDeclarationIsaManagers = nonDeclarationManagers
+      managers     <- setupZReferences(declarationZReferences, nonDeclarationZReferences)
+      _             = setupIsaManagers = managers
+      applications <- setupApplications()
+      _             = setupIsaApplications = applications
     } yield ()
 
     Await.result(setup, setupAndCleanupTimeout)
@@ -100,13 +100,9 @@ class MonthlyReturnsSubmissionSimulation extends PerformanceTestRunner with Base
       memoryLoggerScheduler.shutdownNow()
     }
 
-    val preparedSubmissionZReferences =
-      Option(setupIsaManagers).toSeq.flatMap(_.isaManager.map(_.zRef)) ++
-        Option(setupNonDeclarationIsaManagers).toSeq.flatMap(_.isaManager.map(_.zRef))
-
     Await.result(
       afterDelay(cleanupGracePeriod, system.scheduler)(
-        testDataCleanUp(Option(setupIsaApplications), preparedSubmissionZReferences)
+        testDataCleanUp(Option(setupIsaApplications))
       ),
       cleanupGracePeriod + setupAndCleanupTimeout
     )
@@ -122,9 +118,9 @@ class MonthlyReturnsSubmissionSimulation extends PerformanceTestRunner with Base
         }
     )
 
-  val declarationFeeder: ChainBuilder =
+  private def referenceFeeder(offset: Int, count: Int): ChainBuilder =
     feed(
-      declarationZReferences.indices.iterator.map { index =>
+      Iterator.range(offset, offset + count).map { index =>
         val im = setupIsaManagers.isaManager(index)
         Map(
           "isaManagerReference" -> im.zRef,
@@ -133,21 +129,16 @@ class MonthlyReturnsSubmissionSimulation extends PerformanceTestRunner with Base
       }
     )
 
-  private def nonDeclarationFeeder(zReferences: Seq[String], offset: Int): ChainBuilder =
-    feed(
-      zReferences.indices.iterator.map { index =>
-        val im = setupNonDeclarationIsaManagers.isaManager(index + offset)
-        Map(
-          "isaManagerReference" -> im.zRef,
-          "bearerToken"         -> im.bearerToken
-        )
-      }
-    )
+  val declarationFeeder: ChainBuilder = referenceFeeder(offset = 0, count = declarationZReferences.size)
 
-  val submissionOnlyFeeder: ChainBuilder = nonDeclarationFeeder(submissionZReferences, offset = 0)
+  val submissionOnlyFeeder: ChainBuilder =
+    referenceFeeder(offset = declarationZReferences.size, count = submissionZReferences.size)
 
   val reconciliationReportZRefFeeder: ChainBuilder =
-    nonDeclarationFeeder(reconciliationZReferences, offset = submissionZReferences.size)
+    referenceFeeder(
+      offset = declarationZReferences.size + submissionZReferences.size,
+      count = reconciliationZReferences.size
+    )
 
   setup(
     "post-submit-monthly-returns",
@@ -173,8 +164,7 @@ class MonthlyReturnsSubmissionSimulation extends PerformanceTestRunner with Base
   ).withActions(
     reconciliationReportZRefFeeder.actionBuilders*
   ).withRequests(
-    getFirstReconciliationReportPage,
-    getNextReconciliationReportPage
+    reconciliationRequests*
   )
 
   runSimulation()

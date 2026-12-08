@@ -11,25 +11,12 @@ Start Mongo Docker container following instructions from the [MDTP Handbook](htt
 Start services as follows:
 
 ```bash
-sm2 --start DISA_RETURNS_ALL --appendArgs '{
-  "DISA_RETURNS": [
-    "-Dfeatures.enrolment-verification-enabled=false",
-    "-Dfeatures.strict-z-reference-validation-enabled=false",
-    "-Dapplication.router=testOnlyDoNotUseInAppConf.Routes"
-  ],
-  "DISA_RETURNS_SUBMISSION": [
-    "-Dfeatures.strict-z-reference-validation-enabled=false",
-    "-Dapplication.router=testOnlyDoNotUseInAppConf.Routes"
-  ]
-}'
+sm2 --start DISA_RETURNS_ALL
 ```
 
-`DISA_RETURNS` needs enrolment verification disabled because the suite shares one bearer token across Z-references. Both
-`DISA_RETURNS` and `DISA_RETURNS_SUBMISSION` need strict Z-reference validation disabled for references containing five
-to eight digits. Their test-only routers provide the bulk setup and cleanup endpoints. The suite also requires
-`DISA_RETURNS_STUBS` at `POST /etmp/reporting-window-state`. The reconciliation journey reads through
-`DISA_REPORTING` and `DISA_REPORTING_STUBS`, both included in the profile. Reporting Stubs generates results for the
-suite's reconciliation Z-references, which use eight digits starting with zero.
+Leave enrolment verification and agent authentication enabled. Use builds that support the six-digit test references
+and the new reconciliation fixture. The standard profile enables the test-only routers for scoped setup and cleanup.
+Reporting Stubs generates results for reconciliation references `Z000000`–`Z099999` in the July 2026 reporting period.
 
 ### Logging
 
@@ -45,8 +32,8 @@ Do **NOT** run a full performance test against staging from your local machine. 
 
 The suite prepares aggregate clock/reporting-window overrides and clears scoped monthly returns and work items before
 execution, then cleans up the same references and overrides afterwards. Each aggregate uses the fixed clock date
-`2026-08-17` and that day's reporting window. References are allocated dynamically using the staging-only 4-to-8 digit
-format. Reserved stub error references `Z1400`, `Z1500`, and `Z1503` are excluded.
+`2026-08-17` and that day's reporting window. Submission and declaration use `Z100000`–`Z399999`; reconciliation uses
+`Z000000`–`Z099999`.
 
 Each injected user gets a unique reference across the declaration, submission-only, and reconciliation journeys. Counts
 are calculated from each journey's load and duration. Smoke runs allocate one reference per journey.
@@ -62,9 +49,10 @@ Submission setup and cleanup use:
 - `PUT /disa-returns-submission/test-only/overrides` to set clock and reporting window overrides
 - `POST /test-only/monthly` on `DISA_RETURNS` with `{"zReferences":[...]}` to delete scoped reconciliation-report-ready callback data
 
-Submission monthly-return cleanup covers all references. Callback cleanup covers declaration
-references only. Overrides use the same fixed clock and reporting window. One bearer token is shared by all
-Z-references. Setup and cleanup time out after two minutes.
+Submission monthly-return cleanup covers all references. Callback cleanup covers declaration references only.
+Setup creates one agent bearer token per batch of up to 250 references, with a delegated enrolment for each member of
+the batch. Setup and cleanup time out after two minutes. The smoke run also checks that an unassigned reference gets a
+`403`.
 
 The callback requests are grouped causally after each successful submission and declaration. Full runs send five
 callbacks per declaration, preserving the previous request-level 5:1 callback volume ratio without a standalone journey

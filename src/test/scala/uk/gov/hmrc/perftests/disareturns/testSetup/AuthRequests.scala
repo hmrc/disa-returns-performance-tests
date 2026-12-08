@@ -16,51 +16,68 @@
 
 package uk.gov.hmrc.perftests.disareturns.testSetup
 
+import play.api.libs.json.{JsObject, Json}
 import play.api.libs.ws.DefaultBodyWritables.writeableOf_String
 import play.api.libs.ws.ahc.StandaloneAhcWSClient
-import uk.gov.hmrc.perftests.disareturns.constant.AppConfig.ggSignInUrl
+import uk.gov.hmrc.perftests.disareturns.constant.AppConfig.{ggSignInUrl, perfTestCredIdPrefix}
 import uk.gov.hmrc.perftests.disareturns.models.{SetupAssertions, SetupFailure}
 
 import javax.inject.Singleton
+import java.util.UUID
 import scala.concurrent.{ExecutionContext, Future}
+import scala.concurrent.duration.DurationInt
 
 @Singleton
 class AuthRequests(ws: StandaloneAhcWSClient)(implicit ec: ExecutionContext) extends SetupAssertions {
 
-  val authRequestPayload: String =
-    """{
-      |  "credentials": {
-      |    "providerId": "8124873381064832",
-      |    "providerType": "GovernmentGateway"
-      |  },
-      |  "affinityGroup": "Organisation",
-      |  "credId": "credIdPlaceholder",
-      |  "credentialRole": "User",
-      |  "excludeGnapToken": true,
-      |  "credentialStrength": "strong",
-      |  "enrolments": [
-      |    {
-      |      "key": "HMRC-DISA-ORG",
-      |      "identifiers": [{
-      |         "key":"ZREF",
-      |         "value":"isaReference"
-      |      }],
-      |      "state": "Activated"
-      |    }
-      |  ]
-      |}""".stripMargin
+  private val bearerPattern = "(?i)^Bearer\\s+\\S+$".r
+  private val loginSettings = Json.obj("credentialStrength" -> "strong", "excludeGnapToken" -> true)
 
-  def getSubmissionBearerToken(zRef: String, credId: String = java.util.UUID.randomUUID().toString): Future[String] = {
-    val url         = ggSignInUrl
-    val bearerRegex = "Bearer\\s+\\S+".r
-    val payload     = authRequestPayload
-      .replaceAll("isaReference", zRef)
-      .replaceAll("credIdPlaceholder", credId)
-    ws.url(url)
-      .addHttpHeaders(
-        "Content-Type" -> "application/json"
+  def getApplicationBearerToken(): Future[String] =
+    signIn(
+      Json.obj(
+        "credId"         -> UUID.randomUUID().toString,
+        "affinityGroup"  -> "Organisation",
+        "credentialRole" -> "User",
+        "enrolments"     -> Json.arr(
+          Json.obj(
+            "key"         -> "HMRC-DISA-ORG",
+            "identifiers" -> Json.arr(Json.obj("key" -> "ZREF", "value" -> "Z1234")),
+            "state"       -> "Activated"
+          )
+        )
       )
-      .post(payload)
+    )
+
+  def getAgentBearerToken(zReferences: Seq[String]): Future[String] =
+    signIn(
+      Json.obj(
+        "credId"              -> s"$perfTestCredIdPrefix-${UUID.randomUUID()}",
+        "affinityGroup"       -> "Agent",
+        "enrolments"          -> Json.arr(
+          Json.obj(
+            "key"         -> "HMRC-AS-AGENT",
+            "identifiers" -> Json.arr(
+              Json.obj("key" -> "AgentReferenceNumber", "value" -> s"TARN0${zReferences.head.tail}")
+            ),
+            "state"       -> "Activated"
+          )
+        ),
+        "delegatedEnrolments" -> zReferences.map { reference =>
+          Json.obj(
+            "key"               -> "HMRC-DISA-ORG",
+            "identifiers"       -> Json.arr(Json.obj("key" -> "ZREF", "value" -> reference)),
+            "delegatedAuthRule" -> "disa-auth"
+          )
+        }
+      )
+    )
+
+  private def signIn(payload: JsObject): Future[String] =
+    ws.url(ggSignInUrl)
+      .withRequestTimeout(30.seconds)
+      .addHttpHeaders("Content-Type" -> "application/json")
+      .post(Json.stringify(loginSettings ++ payload))
       .map { response =>
         ensureSetup(
           response.status == 201,
@@ -68,9 +85,7 @@ class AuthRequests(ws: StandaloneAhcWSClient)(implicit ec: ExecutionContext) ext
         )
         response
           .header("Authorization")
-          .flatMap(str => bearerRegex.findFirstMatchIn(str))
-          .map(_.matched)
+          .filter(bearerPattern.matches)
           .getOrElse(throw SetupFailure("Bearer token missing or invalid"))
       }
-  }
 }
