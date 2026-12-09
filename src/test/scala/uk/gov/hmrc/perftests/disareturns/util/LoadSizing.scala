@@ -26,11 +26,10 @@ object LoadSizing {
     reconciliation: Vector[String]
   )
 
-  val reservedReferences: Set[String] = Set("Z1400", "Z1500", "Z1503")
-
   private val noLoad                      = 0.0001d
-  private val namespaceSize               = 100000000 - reservedReferences.size
-  private val reconciliationNamespaceSize = 10000000
+  private val firstSubmissionReference    = 100000
+  private val submissionNamespaceSize     = 300000
+  private val reconciliationNamespaceSize = 100000
 
   def userCount(
     smoke: Boolean,
@@ -64,25 +63,20 @@ object LoadSizing {
 
     val submissionReferences = declarationCount.toLong + submissionCount
     require(
-      submissionReferences <= namespaceSize,
-      s"Required $submissionReferences Z-references exceed the $namespaceSize available references"
+      submissionReferences <= submissionNamespaceSize,
+      s"Required $submissionReferences submission Z-references exceed the $submissionNamespaceSize available references"
     )
     require(
       reconciliationCount <= reconciliationNamespaceSize,
       s"Required $reconciliationCount reconciliation Z-references exceed the $reconciliationNamespaceSize available references"
     )
 
-    val references = Iterator
-      .from(0)
-      .map(value => f"Z$value%04d")
-      .filterNot(reservedReferences)
-      .take(submissionReferences.toInt)
-      .toVector
+    val references = Vector.tabulate(submissionReferences.toInt)(index => f"Z${firstSubmissionReference + index}%06d")
 
     AllocatedReferences(
       declaration = references.take(declarationCount),
       submission = references.drop(declarationCount),
-      reconciliation = Vector.tabulate(reconciliationCount)(value => f"Z0$value%07d")
+      reconciliation = Vector.tabulate(reconciliationCount)(index => f"Z$index%06d")
     )
   }
 }

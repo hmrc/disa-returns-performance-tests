@@ -51,4 +51,10 @@ object MonthlyReconciliationReportRequests {
         jsonPath("$.returnResults").exists,
         jsonPath("$.nextCursor").notExists
       )
+
+  val rejectUnassignedReconciliationReference: HttpRequestBuilder =
+    http("Reject reconciliation for an unassigned Z-reference")
+      .get(s"$disaReturnsHost${disaReturnsRoute}Z099999$reconciliationReportPath")
+      .headers(headerOnlyWithBearerToken)
+      .check(status.is(403), jsonPath("$.code").is("AGENT_CLIENT_RELATIONSHIP_NOT_FOUND"))
 }
